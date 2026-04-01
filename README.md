@@ -1,0 +1,193 @@
+# M10_BLE_HID
+
+This library is designed for the M10 hardware platform, providing BLE HID (Human Interface Device) functionality.
+It allows the M10 to emulate two independent BLE HID devices (keyboard and mouse),
+mainly for use in youth programming and creative education scenarios, making teaching and interactive experiments easier.
+
+- [中文版](./README_CN.md)
+
+## Table of Contents
+
+* [Summary](#summary)
+* [Installation](#installation)
+* [Methods](#methods)
+* [Compatibility](#compatibility)
+* [History](#history)
+* [Credits](#credits)
+
+
+## Summary
+This library provides a simple way to emulate a BLE HID keyboard and mouse on the M10 hardware platform.
+
+## Installation
+ To use this library,please install the M10_BLE_HID library to your M10 ,then run the following command:
+```python
+python3 -u M10_BLE_HID/examples/01_demo_cli.py
+python3 -u M10_BLE_HID/examples/02_simple_mouse_demo.py
+```
+
+
+if you want to use M10 for visual interaction,just like operating a real keyboard and mouse.
+```python
+python3 -u M10_BLE_HID/examples/03_demo_mouse_ui.py
+python3 -u M10_BLE_HID/examples/04_demo_keyboard_ui.py
+```
+
+## Methods
+### Keyboard API
+
+```python
+class Keyboard:
+    async def start(self):
+        """Start the BLE service.
+        @details Make the keyboard discoverable and connectable so a host can pair and connect.
+        @return NONE.
+        """
+
+    async def stop(self):
+        """Stop the BLE service.
+        @details Stop BLE advertising/service and disconnect any connected host.
+        @return NONE.
+        """
+
+    async def connect(self, timeout_s=None):
+        """Wait for a Bluetooth connection.
+        @details Block until a host device is connected.
+        @param timeout_s Timeout in seconds (NONE means wait forever).
+        @return Keyboard object (self).
+        @retval TimeoutError Raised when timeout is reached before connection.
+        """
+
+    async def press(self, key, hold_s=0.08, modifier=0):
+        """Press a key.
+        @details Send one key press operation: key-down, short hold, then key-up.
+        @param key Key to press.
+        Key source location: core/keycodes.py
+        @n - Single character, e.g. "a", "A", "1", "@"
+        @n - Named key from SPECIAL_KEYS, e.g. "enter", "esc", "tab", "space", "left"
+        @n - Raw tuple (base_modifier, keycode), e.g. (0x00, 0x04)
+        @param hold_s Hold time before release (default 0.08).
+        @param modifier Extra modifier bitmask (default 0).
+        Modifier source location: core/keycodes.py
+        @n - MOD_NONE:        0x00
+        @n - MOD_LEFT_CTRL:   0x01
+        @n - MOD_LEFT_SHIFT:  0x02
+        @n - MOD_LEFT_ALT:    0x04
+        @n - MOD_LEFT_META:   0x08
+        @n - MOD_RIGHT_CTRL:  0x10
+        @n - MOD_RIGHT_SHIFT: 0x20
+        @n - MOD_RIGHT_ALT:   0x40
+        @n - MOD_RIGHT_META:  0x80
+        @return NONE.
+        """
+
+    async def long_press(self, key, modifier=0):
+        """Long press a key.
+        @details Send key-down only (no automatic release).
+        Use this for long-press behavior and call release() to key-up.
+        @param key Key to press and hold.
+        Key source location: core/keycodes.py
+        @n - Single character, e.g. "a", "A", "1", "@"
+        @n - Named key from SPECIAL_KEYS, e.g. "enter", "esc", "tab", "space", "left"
+        @n - Raw tuple (base_modifier, keycode), e.g. (0x00, 0x04)
+        @param modifier Extra modifier bitmask (default 0).
+        Modifier source location: core/keycodes.py
+        @n - MOD_NONE:        0x00
+        @n - MOD_LEFT_CTRL:   0x01
+        @n - MOD_LEFT_SHIFT:  0x02
+        @n - MOD_LEFT_ALT:    0x04
+        @n - MOD_LEFT_META:   0x08
+        @n - MOD_RIGHT_CTRL:  0x10
+        @n - MOD_RIGHT_SHIFT: 0x20
+        @n - MOD_RIGHT_ALT:   0x40
+        @n - MOD_RIGHT_META:  0x80
+        @return NONE.
+        """
+
+    async def release(self):
+        """Release all keys.
+        @details Release currently pressed key(s) by sending a key-up report.
+        @return NONE.
+        """
+```
+
+### Mouse API
+
+```python
+class Mouse:
+    async def start(self):
+        """Start the BLE service.
+        @details Make the mouse discoverable and connectable so a host can pair and connect.
+        @return NONE.
+        """
+
+    async def stop(self):
+        """Stop the BLE service.
+        @details Stop BLE advertising/service and make the device non-connectable.
+        @return NONE.
+        """
+
+    async def connect(self):
+        """Wait for the mouse to connect.
+        @details Block until a host connection is established.
+        @return Mouse object (self).
+        """
+
+    async def move(self, dx=0, dy=0):
+        """Move the mouse.
+        @details Send a relative mouse movement report to the host.
+        @param dx Horizontal delta, valid range [-127, 127]
+        (positive: right, negative: left; out-of-range values are clamped).
+        @param dy Vertical delta, valid range [-127, 127]
+        (positive: down, negative: up; out-of-range values are clamped).
+        @return NONE.
+        """
+
+    async def scroll(self, delta):
+        """Scroll the mouse.
+        @details Send a wheel scroll report to the host.
+        @param delta Wheel delta, valid range [-127, 127]
+        (out-of-range values are clamped; positive/negative direction depends on host settings).
+        @return NONE.
+        """
+
+    async def press(self, button="left"):
+        """Press and hold a button.
+        @details Press and hold a mouse button (no automatic release).
+        Use this for long-press or drag operations. Call release() to unpress.
+        @param button The button to press and hold:
+        @n - left: Left button
+        @n - middle: Middle button
+        @n - right: Right button
+        @return NONE.
+        """
+
+    async def release(self, button=None):
+        """Release a button.
+        @details Release one pressed button, or release all buttons when button is NONE.
+        @param button The button to release, or NONE for all buttons.
+        @return NONE.
+        """
+
+    async def click(self, button="left", hold_s=0.08):
+        """Single-click a button.
+        @details Perform one click: press down and then release automatically.
+        @param button The button to single-click:
+        @n - left: Left button
+        @n - middle: Middle button
+        @n - right: Right button
+        @param hold_s Time to hold before release (default 0.08).
+        @return NONE.
+        """
+```
+##  Compatibility
+| Platform | Work Well | Work Wrong | Untested | Remarks |
+|----------|-----------|------------|----------|---------|
+| M10 | √ |  || | |
+
+
+## History
+- 2026/03/31 - Version 1.0.0 released.
+
+## Credits
+Written by PLELES (feng.yang@dfrobot.com),2026.(Welcome to our [website](https://www.dfrobot.com/))
