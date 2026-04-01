@@ -36,6 +36,16 @@ python3 -u M10_BLE_HID/examples/04_demo_keyboard_ui.py
 
 ```python
 class Keyboard:
+
+    def __init__(self, name="M10-Keyboard", confirm_pairing=None):
+        """
+        初始化高层BLE键盘对象。
+        @param name 设备蓝牙名称，默认值为 "M10-Keyboard"。
+        @param confirm_pairing 配对确认回调函数。如果为 None（默认），则配对请求会自动接受，无需用户确认。
+
+        confirm_pairing 参数允许你传入自定义回调函数来处理蓝牙配对确认。如果你希望设备在接受配对请求前需要用户操作（如按下按钮或显示验证码），可以在此传入你的函数。如果为 None，设备将采用默认行为，自动接受所有配对请求（即“Just Works”模式）。
+        """
+        
     async def start(self):
         """启动BLE服务。
         @details 使键盘可被主机发现和连接。
@@ -104,6 +114,15 @@ class Keyboard:
 
 ```python
 class Mouse:
+    def __init__(self, name="M10-Mouse", confirm_pairing=None):
+        """
+        初始化高层BLE鼠标对象。
+        @param name 设备蓝牙名称，默认值为 "M10-Mouse"。
+        @param confirm_pairing 配对确认回调函数。如果为 None（默认），则配对请求会自动接受，无需用户确认。
+
+        confirm_pairing 参数允许你传入自定义回调函数来处理蓝牙配对确认。如果你希望设备在接受配对请求前需要用户操作（如按下按钮或显示验证码），可以在此传入你的函数。如果为 None，设备将采用默认行为，自动接受所有配对请求（即“Just Works”模式）。
+        """
+
     async def start(self):
         """启动BLE服务。
         @details 使鼠标可被主机发现和连接。

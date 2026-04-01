@@ -16,6 +16,13 @@ class Mouse:
     """High-level BLE mouse wrapper for end users."""
 
     def __init__(self, name="M10-Mouse", confirm_pairing=None):
+        """
+        Initialize a high-level BLE mouse object.
+        @param name The Bluetooth device name, default is "M10-Mouse".
+        @param confirm_pairing Callback function for pairing confirmation. If None (default), pairing is automatically accepted without user confirmation.
+
+        The confirm_pairing parameter allows you to provide a custom callback function to handle Bluetooth pairing confirmation. If you want the device to require user interaction (such as pressing a button or displaying a code) before accepting a pairing request, pass your function here. If left as None, the device will use the default behavior and accept all pairing requests automatically ("Just Works" mode).
+        """
         self._core = BleHidMouseCore(
             device_name=name,
             confirm_pairing=confirm_pairing,
