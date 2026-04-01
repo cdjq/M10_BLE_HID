@@ -24,12 +24,14 @@ from m10_mouse import Mouse
 async def simple_mouse_demo():
     # Initialize the mouse
     mouse = Mouse(name="SimpleMouse")
-
-    # Start the mouse service
-    print("Starting mouse service...")
-    await mouse.start()
+    started = False
 
     try:
+        # Start the mouse service
+        print("Starting mouse service...")
+        await mouse.start()
+        started = True
+
         # Wait for the mouse to connect
         print("Waiting for connection...")
         await mouse.connect()
@@ -81,9 +83,17 @@ async def simple_mouse_demo():
                 print(f"Error executing command: {e}")
 
     finally:
-        # Stop the mouse service
-        print("Stopping mouse service...")
-        await mouse.stop()
+        if started:
+            # Stop the mouse service
+            print("Stopping mouse service...")
+            try:
+                await mouse.stop()
+                print("Mouse service stopped. Goodbye!")
+            except Exception as e:
+                print(f"Failed to stop mouse service cleanly: {e}")
 
 if __name__ == "__main__":
-    asyncio.run(simple_mouse_demo())
+    try:
+        asyncio.run(simple_mouse_demo())
+    except KeyboardInterrupt:
+        print("\nForce quit by user (Ctrl+C).")

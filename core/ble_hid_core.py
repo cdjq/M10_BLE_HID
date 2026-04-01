@@ -13,6 +13,56 @@ from .ble_hid_profile import mouse_profile as mp
 BLUEZ           = "org.bluez"        # BlueZ服务的D-BUS名称
 BLUEZ_ROOT_PATH = "/org/bluez"       # 蓝牙根路径
 ADAPTER_PATH    = "/org/bluez/hci0"  # 蓝牙适配器BUS路径
+BLUEZ_OBJ_MGR_PATH = "/"
+
+
+async def _get_adapter_devices(bus):
+    if bus is None:
+        return []
+
+    try:
+        introspection = await bus.introspect(BLUEZ, BLUEZ_OBJ_MGR_PATH)
+        root_obj = bus.get_proxy_object(BLUEZ, BLUEZ_OBJ_MGR_PATH, introspection)
+        obj_mgr = root_obj.get_interface("org.freedesktop.DBus.ObjectManager")
+        managed_objects = await obj_mgr.call_get_managed_objects()
+    except Exception:
+        return []
+
+    devices = []
+    for device_path, interfaces in managed_objects.items():
+        dev1_props = interfaces.get("org.bluez.Device1")
+        if dev1_props is None:
+            continue
+
+        adapter = dev1_props.get("Adapter")
+        if adapter is not None and adapter.value != ADAPTER_PATH:
+            continue
+
+        devices.append((device_path, dev1_props))
+
+    return devices
+
+
+async def _set_device_trusted(bus, device_path):
+    try:
+        introspection = await bus.introspect(BLUEZ, device_path)
+        device_obj = bus.get_proxy_object(BLUEZ, device_path, introspection)
+        props = device_obj.get_interface("org.freedesktop.DBus.Properties")
+        await props.call_set("org.bluez.Device1", "Trusted", Variant("b", True))
+        return True
+    except Exception:
+        return False
+
+
+async def _disconnect_device(bus, device_path):
+    try:
+        introspection = await bus.introspect(BLUEZ, device_path)
+        device_obj = bus.get_proxy_object(BLUEZ, device_path, introspection)
+        device = device_obj.get_interface("org.bluez.Device1")
+        await device.call_disconnect()
+        return True
+    except Exception:
+        return False
 
 
 #ServiceInterface是dbus_next库中用于定义D-Bus服务接口的基类。通过继承ServiceInterface并使用@method和@dbus_property装饰器，可以定义D-Bus方法和属性，从而实现与其他D-Bus客户端的通信。
@@ -123,6 +173,44 @@ class BleHidKbdCore:
         root_obj = self.bus.get_proxy_object(BLUEZ, BLUEZ_ROOT_PATH, root_introspection)        #创建根代理对象
         self.agent_mgr = root_obj.get_interface("org.bluez.AgentManager1")                      #获取配对代理管理接口   
 
+    async def _prepare_reconnect_state(self):
+        if self.adapter_obj is None:
+            return
+
+        props = self.adapter_obj.get_interface("org.freedesktop.DBus.Properties")
+        try:
+            await props.call_set("org.bluez.Adapter1", "PairableTimeout", Variant("u", 0))
+        except Exception:
+            pass
+        try:
+            await props.call_set("org.bluez.Adapter1", "DiscoverableTimeout", Variant("u", 0))
+        except Exception:
+            pass
+
+        await self._trust_paired_hosts()
+
+    async def _trust_paired_hosts(self):
+        for device_path, dev1_props in await _get_adapter_devices(self.bus):
+            paired = dev1_props.get("Paired")
+            if paired is None or not bool(paired.value):
+                continue
+
+            trusted = dev1_props.get("Trusted")
+            if trusted is not None and bool(trusted.value):
+                continue
+
+            await _set_device_trusted(self.bus, device_path)
+
+    async def _disconnect_connected_host(self):
+        for device_path, dev1_props in await _get_adapter_devices(self.bus):
+            connected = dev1_props.get("Connected")
+            if connected is None or not bool(connected.value):
+                continue
+
+            if await _disconnect_device(self.bus, device_path):
+                await asyncio.sleep(0.15)
+                return
+
     """"这个方法将所有蓝牙键盘的组件(服务、特性、广告、代理,一个个类)发布到DBus总线上,使蓝牙协议栈(BlueZ)可以发现和使用这些对象"""
     def _export_objects(self):
         self.bus.export(kp.KeyboardPaths.APP_PATH, self.object_manager)
@@ -168,6 +256,7 @@ class BleHidKbdCore:
         try:
             await self._connect_bus()            #连接系统D-Bus
             await self._configure_adapter()      #配置适配器
+            await self._prepare_reconnect_state()
             self._export_objects()               #发布对象到DBus总线
         except Exception as e:
             # 捕获D-Bus连接或适配器配置失败的底层异常，向上抛出带明确语义的异常
@@ -193,6 +282,11 @@ class BleHidKbdCore:
             ) from e
 
     async def stop(self):
+        try:
+            await self._disconnect_connected_host()
+        except Exception:
+            pass
+
         if self.adv_mgr is not None:
             try:
                 await self.adv_mgr.call_unregister_advertisement(kp.KeyboardPaths.ADV_PATH)
@@ -208,6 +302,17 @@ class BleHidKbdCore:
                 await self.agent_mgr.call_unregister_agent(kp.KeyboardPaths.AGENT_PATH)
             except Exception:
                 pass
+        if self.bus is not None:
+            try:
+                self.bus.disconnect()
+            except Exception:
+                pass
+
+        self.bus = None
+        self.adapter_obj = None
+        self.gatt_mgr = None
+        self.adv_mgr = None
+        self.agent_mgr = None
 
     async def wait_connected(self, poll_s=0.2, timeout_s=None):
         """
@@ -303,6 +408,44 @@ class BleHidMouseCore:
         root_obj = self.bus.get_proxy_object(BLUEZ, BLUEZ_ROOT_PATH, root_introspection)
         self.agent_mgr = root_obj.get_interface("org.bluez.AgentManager1")
 
+    async def _prepare_reconnect_state(self):
+        if self.adapter_obj is None:
+            return
+
+        props = self.adapter_obj.get_interface("org.freedesktop.DBus.Properties")
+        try:
+            await props.call_set("org.bluez.Adapter1", "PairableTimeout", Variant("u", 0))
+        except Exception:
+            pass
+        try:
+            await props.call_set("org.bluez.Adapter1", "DiscoverableTimeout", Variant("u", 0))
+        except Exception:
+            pass
+
+        await self._trust_paired_hosts()
+
+    async def _trust_paired_hosts(self):
+        for device_path, dev1_props in await _get_adapter_devices(self.bus):
+            paired = dev1_props.get("Paired")
+            if paired is None or not bool(paired.value):
+                continue
+
+            trusted = dev1_props.get("Trusted")
+            if trusted is not None and bool(trusted.value):
+                continue
+
+            await _set_device_trusted(self.bus, device_path)
+
+    async def _disconnect_connected_host(self):
+        for device_path, dev1_props in await _get_adapter_devices(self.bus):
+            connected = dev1_props.get("Connected")
+            if connected is None or not bool(connected.value):
+                continue
+
+            if await _disconnect_device(self.bus, device_path):
+                await asyncio.sleep(0.15)
+                return
+
     def _export_objects(self):
         self.bus.export(mp.MousePaths.APP_PATH, self.object_manager)
         self.bus.export(mp.MousePaths.HID_SERVICE_PATH, kp.GattService(mp.HID_SERVICE_UUID, mp.MousePaths.HID_SERVICE_PATH))
@@ -327,6 +470,7 @@ class BleHidMouseCore:
         try:
             await self._connect_bus()
             await self._configure_adapter()
+            await self._prepare_reconnect_state()
             self._export_objects()
         except Exception as e:
             raise RuntimeError(
@@ -350,6 +494,11 @@ class BleHidMouseCore:
             ) from e
 
     async def stop(self):
+        try:
+            await self._disconnect_connected_host()
+        except Exception:
+            pass
+
         if self.adv_mgr is not None:
             try:
                 await self.adv_mgr.call_unregister_advertisement(mp.MousePaths.ADV_PATH)
@@ -365,6 +514,17 @@ class BleHidMouseCore:
                 await self.agent_mgr.call_unregister_agent(mp.MousePaths.AGENT_PATH)
             except Exception:
                 pass
+        if self.bus is not None:
+            try:
+                self.bus.disconnect()
+            except Exception:
+                pass
+
+        self.bus = None
+        self.adapter_obj = None
+        self.gatt_mgr = None
+        self.adv_mgr = None
+        self.agent_mgr = None
 
     async def wait_connected(self, poll_s=0.2, timeout_s=None):
         waited = 0.0

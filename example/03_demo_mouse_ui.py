@@ -16,6 +16,7 @@
 """On-device touchscreen mouse demo for M10."""
 
 import asyncio
+from concurrent.futures import TimeoutError as FutureTimeoutError
 import sys
 import threading
 import tkinter as tk
@@ -37,10 +38,22 @@ class MouseRuntime:
         self.mouse = None
         self.connected = False
         self.confirm_pairing = confirm_pairing
+        self._watch_task = None
 
     def _run_loop(self):
         asyncio.set_event_loop(self.loop)
-        self.loop.run_forever()
+        try:
+            self.loop.run_forever()
+        finally:
+            pending = [t for t in asyncio.all_tasks(self.loop) if not t.done()]
+            for task in pending:
+                task.cancel()
+
+            if pending:
+                self.loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+
+            self.loop.run_until_complete(self.loop.shutdown_asyncgens())
+            self.loop.close()
 
     async def _async_start(self):
         self.mouse = Mouse(self.name, confirm_pairing=self.confirm_pairing)
@@ -50,14 +63,23 @@ class MouseRuntime:
         print("3) Pair from system Bluetooth")
         print("4) Confirm pairing on M10 screen if asked")
         print("5) Tap buttons on M10 to control the host mouse")
-        asyncio.create_task(self._watch_connection())
+        self._watch_task = asyncio.create_task(self._watch_connection())
 
     async def _watch_connection(self):
-        await self.mouse.connect()
-        self.connected = True
-        print("Connected: host is ready for mouse input")
+        try:
+            await self.mouse.connect()
+            self.connected = True
+            print("Connected: host is ready for mouse input")
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            print(f"Connection failed or timed out: {e}")
 
     async def _async_stop(self):
+        if self._watch_task is not None and not self._watch_task.done():
+            self._watch_task.cancel()
+            await asyncio.gather(self._watch_task, return_exceptions=True)
+
         if self.mouse is not None:
             await self.mouse.stop()
             print("Stopped")
@@ -82,13 +104,27 @@ class MouseRuntime:
         return asyncio.run_coroutine_threadsafe(self.mouse.scroll(delta), self.loop)
 
     def stop(self):
+        if not self.thread.is_alive():
+            return
+
         try:
             future = asyncio.run_coroutine_threadsafe(self._async_stop(), self.loop)
-            future.result(timeout=3)
+            future.result(timeout=8)
+        except FutureTimeoutError:
+            future.cancel()
+            try:
+                future.result(timeout=1)
+            except Exception:
+                pass
         except Exception:
             pass
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(timeout=1)
+        try:
+            self.loop.call_soon_threadsafe(self.loop.stop)
+        except Exception:
+            pass
+
+        if self.thread.is_alive():
+            self.thread.join(timeout=3)
 
 
 class MouseApp:
@@ -219,14 +255,23 @@ class MouseApp:
         return result["approved"]
 
     def on_close(self):
-        self.runtime.stop()
-        self.root.destroy()
+        self.root.quit()
 
 
 def main():
     root = tk.Tk()
-    MouseApp(root)
-    root.mainloop()
+    app = MouseApp(root)
+
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:
+        print("\nForce quit by user (Ctrl+C).")
+    finally:
+        app.runtime.stop()
+        try:
+            root.destroy()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
