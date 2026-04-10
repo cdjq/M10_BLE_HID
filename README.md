@@ -21,7 +21,117 @@ This library provides a simple way to emulate a BLE HID keyboard and mouse on th
 
 ## Installation
  To use this library,please install the M10_BLE_HID library to your M10 ,then run the following command:
+
+Since the BlueZ version in the v0.4.1 image is 5.50 (too old), you should upgrade BlueZ to 5.66 first.
+
+1. Install dependencies
+
+```bash
+apt update
+apt install -y \
+    build-essential \
+    pkg-config \
+    libdbus-1-dev \
+    libglib2.0-dev \
+    libudev-dev \
+    libical-dev \
+    libreadline-dev \
+    libtool \
+    autoconf \
+    automake \
+    wget \
+    python3-docutils
+```
+
+2. Download and extract BlueZ 5.66
+
+```bash
+cd /usr/local/src
+wget https://www.kernel.org/pub/linux/bluetooth/bluez-5.66.tar.xz
+tar xf bluez-5.66.tar.xz
+cd bluez-5.66
+```
+
+3. Configure, build, and install
+
+```bash
+make distclean 2>/dev/null || true
+
+./configure \
+    --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --mandir=/usr/share/man \
+    --with-systemdsystemunitdir=/lib/systemd/system \
+    --enable-library \
+    --enable-experimental
+
+make -j$(nproc)
+make install
+ldconfig
+```
+
+4. Override bluetoothd startup path
+
+```bash
+mkdir -p /etc/systemd/system/bluetooth.service.d
+cat >/etc/systemd/system/bluetooth.service.d/override.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/libexec/bluetooth/bluetoothd --experimental
+EOF
+```
+
+5. Restart service
+
+```bash
+systemctl daemon-reload
+systemctl restart bluetooth
+```
+
+6. Verify installation
+
+```bash
+ps -o pid,args -C bluetoothd
+readlink -f /proc/$(pidof bluetoothd)/exe
+/usr/libexec/bluetooth/bluetoothd -v
+```
+
+If the output is similar to:
+
+```text
+/usr/libexec/bluetooth/bluetoothd --experimental
+/usr/libexec/bluetooth/bluetoothd
+5.66
+```
+
+BlueZ upgrade is successful.
+
+To prevent enumerated Bluetooth audio devices from interfering with BLE HID functionality, disable them first:
+
+1. Stop them immediately (effective for the current session)
+
+```bash
+systemctl --user stop pulseaudio.service
+systemctl --user stop pulseaudio.socket
+```
+
+2. Disable them from starting at boot
+
+```bash
+systemctl --user disable pulseaudio.service
+systemctl --user disable pulseaudio.socket
+```
+
+3. Prevent other components from restarting them
+
+```bash
+systemctl --user mask pulseaudio.service
+systemctl --user mask pulseaudio.socket
+```
+
 ```python
+python3 -m pip install dbus-next
 python3 -u M10_BLE_HID/examples/01_demo_cli.py
 python3 -u M10_BLE_HID/examples/02_simple_mouse_demo.py
 ```

@@ -19,8 +19,118 @@
 本库为M10平台提供简单易用的BLE HID键盘和鼠标模拟能力。
 
 ## 安装
-将本库安装到M10后，运行如下命令：
+将本库安装到M10后，首先连接WIFI，并运行如下命令：
+
+由于v0.4.1镜像的BlueZ是5.50版本(v0.5.0镜像不需要升级)，这个版本太老了，所以需要升级BlueZ版本到5.66，升级方法如下：
+
+一.安装依赖
+
+```bash
+apt update
+apt install -y \
+    build-essential \
+    pkg-config \
+    libdbus-1-dev \
+    libglib2.0-dev \
+    libudev-dev \
+    libical-dev \
+    libreadline-dev \
+    libtool \
+    autoconf \
+    automake \
+    wget \
+    python3-docutils
+```
+
+二.下载并解压 BlueZ 5.66
+
+```bash
+cd /usr/local/src
+wget https://www.kernel.org/pub/linux/bluetooth/bluez-5.66.tar.xz
+tar xf bluez-5.66.tar.xz
+cd bluez-5.66
+```
+
+三.配置并编译安装(预计耗时8分钟左右)
+
+```bash
+make distclean 2>/dev/null || true
+
+./configure \
+    --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --mandir=/usr/share/man \
+    --with-systemdsystemunitdir=/lib/systemd/system \
+    --enable-library \
+    --enable-experimental
+
+make -j$(nproc)
+make install
+ldconfig
+```
+
+四.修改 bluetoothd 启动路径
+
+```bash
+mkdir -p /etc/systemd/system/bluetooth.service.d
+cat >/etc/systemd/system/bluetooth.service.d/override.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/libexec/bluetooth/bluetoothd --experimental
+EOF
+```
+
+五.重启
+
+```bash
+systemctl daemon-reload
+systemctl restart bluetooth
+```
+
+六.检验是否安装成功
+
+```bash
+ps -o pid,args -C bluetoothd
+readlink -f /proc/$(pidof bluetoothd)/exe
+/usr/libexec/bluetooth/bluetoothd -v
+```
+
+如果看到类似结果：
+
+```text
+/usr/libexec/bluetooth/bluetoothd --experimental
+/usr/libexec/bluetooth/bluetoothd
+5.66
+```
+
+说明安装成功
+
+防止枚举的蓝牙音频设备干扰 BLE HID 功能，建议先禁用音频服务：
+
+1. 先立即停止（当前会话生效）
+
+```bash
+systemctl --user stop pulseaudio.service
+systemctl --user stop pulseaudio.socket
+```
+
+2. 禁止开机自启
+
+```bash
+systemctl --user disable pulseaudio.service
+systemctl --user disable pulseaudio.socket
+```
+
+3. 防止被其他组件再次拉起
+
+```bash
+systemctl --user mask pulseaudio.service
+systemctl --user mask pulseaudio.socket
+```
+
 ```python
+python3 -m pip install dbus-next
 python3 -u M10_BLE_HID/examples/01_demo_cli.py
 python3 -u M10_BLE_HID/examples/02_simple_mouse_demo.py
 ```
